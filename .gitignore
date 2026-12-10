@@ -1,0 +1,10 @@
+.venv
+__pycache__/
+*.pyc
+data/*.txt
+data/*.bin
+data/*.pkl
+out*/
+*.pt
+*.pth
+
