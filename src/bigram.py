@@ -75,15 +75,54 @@ if __name__ == "__main__" :
         itos =  meta['itos']
         return ''.join([itos[i] for i in l])
 
+    @torch.no_grad()
+    def eval_loss(model, iteration):
+        # this function calculates training and validation average loss after some iterations
+        #set it for evaluation mode
+        model.eval()
+        sum_train_loss = 0
+        sum_val_loss = 0
+        for i in range(100):
+            #training
+            tr_x,tr_y = dataset.get_batch(batch_size,block_size,split='train')
+            _ , tr_loss = model(tr_x,tr_y)
+            sum_train_loss += tr_loss.item()
+            #validation
+            val_x, val_y = dataset.get_batch(batch_size, block_size, split='val')
+            _ , val_loss = model(val_x,val_y)
+            sum_val_loss += val_loss.item()
+        #back to model training mode, enable dropout
+        model.train()
+        print(f"{iteration} iteration : training loss : {sum_train_loss / 100}" , end=" | ")
+        print(f"validation loss : {sum_val_loss / 100}")
+
+
     vocab_size = meta['vocab_size']
-    x , y = dataset.get_batch(32,8)
+    learning_rate = 1e-2
+    batch_size = 32
+    block_size = 8
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    iters = 5001
 
-    model = BigramModel(vocab_size).to(device = 'cuda')#needs to be on same device as the x and y
-    logit , loss = model(x , y)
-    print(logit.shape)
-    print(logit)
-    print(loss)
+    model = BigramModel(vocab_size=vocab_size).to(device=device)
 
-    start_idx = torch.zeros((1,1),dtype=torch.long,device='cuda')
+    print(sum(p.numel() for p in model.parameters()))
+    #optimizer object
+    optimizer = torch.optim.AdamW(model.parameters() , lr=learning_rate)
 
-    print(decode(model.generate(idx=start_idx,max_tokens=100)[0].tolist()))
+    for i  in range(iters):
+        x, y = dataset.get_batch(batch_size, block_size, split='train')
+        logits , loss = model(x , y)
+
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+
+        if i % 1000 == 0 :
+            eval_loss(model , iteration = i)
+
+
+    print("Sample text generated : ")
+    print("-" * 10)
+    context = torch.zeros((1,1) , dtype=torch.long , device=device)
+    print(decode(model.generate(idx = context , max_tokens=300)[0].tolist()))
