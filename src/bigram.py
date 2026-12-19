@@ -38,7 +38,6 @@ class BigramModel(nn.Module) :
         return logits , loss
 
     #defining a general function that generates the tokens from given input idx
-
     @torch.no_grad()
     #tells to not build the autograd graph during the prediction
     def generate(self,idx,max_tokens = 100):
