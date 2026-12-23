@@ -13,18 +13,18 @@ with open(os.path.join(dataset.PATH, 'meta.pkl'), mode='rb') as f:
     meta = pickle.load(f)
 
 batch_size = 32  # B
-block_size = 64  # T
-n_embed = 128  # C
-n_head = 4
+block_size = 256  # T
+n_embed = 384 # C
+n_head = 6
 head_size = n_embed // n_head
 learning_rate = 1e-4
 vocab_size = meta['vocab_size']
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 max_iter = 10000
 eval_iter = 1000
-max_tokens = 300
-dropout = 0.1
-n_layer = 4 #no of decoder blocks staked
+max_tokens = 1000
+dropout = 0.2
+n_layer = 6 #no of decoder blocks staked
 
 
 def decode(l):
@@ -237,6 +237,13 @@ for i in range(max_iter):
     #backward pass
     loss.backward()
 
+    #Shrinks rare gradient spikes without changing direction
+    #Because every weight's gradient is scaled by the exact same scalar,
+    # the direction of the update stays 100% identical—only the step
+    # length is capped at 1.0 so one weird batch can never fling your 6-layer model off a cliff
+    # into a loss spike or NaN
+    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+
     #update weights
     optim.step()
 
@@ -248,4 +255,4 @@ print("-"*10 , end = "\n")
 #generate test
 initial_context = torch.zeros((1,1),dtype=torch.long,device=device)
 
-print(decode(model.generate(initial_context , max_tokens = 300)[0].tolist()))
+print(decode(model.generate(initial_context , max_tokens = max_tokens)[0].tolist()))

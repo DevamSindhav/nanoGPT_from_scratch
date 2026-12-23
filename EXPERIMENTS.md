@@ -99,7 +99,7 @@
           I the to ke
         "
 
-### Phase f : GPT model
+### Phase 5 : GPT model
 -Decoder_blocks : 4
 - batch_size : 32
 - block_size : 64
@@ -107,7 +107,7 @@
 - n_head : 4
 - head_size : 128 // 4 = 32
 - token_embedding table : 65 * 128
-- position_embedding table : 8 * 128
+- position_embedding table : 64 * 128
 - parameters = 816705
 - learning_rate = 1e-4
 - iterations = 10000
@@ -126,3 +126,31 @@
                 For one to sing's: 'tis and flangel of their with annow
                 T
             "
+### Phase 5 : GPT model
+-Decoder_blocks : 6
+- batch_size : 32
+- block_size : 256
+- n_embed : 384
+- n_head : 6
+- head_size : 384 // 6 = 64
+- token_embedding table : 65 * 384
+- position_embedding table : 256 * 384
+- parameters = 10788929 (~10M)
+- learning_rate = 1e-4
+- iterations = 10000
+- training_loss : 1.2611
+- validation_loss : 1.5143
+  - example text generated : 
+
+              " 
+                  We have we would bed,
+                  Here you on my iwn the firm of presently blanchs;
+                  But thou art the king to die the power thy king,
+                  And sea kill upon thy high friend love actard:
+                  Ome, what one at then?
+                
+                  SICINIUS:
+                  No, sir, you may a
+                  Brid till I did all and with goodly half to hell,
+                  Tell the world wicking spirit
+              "
