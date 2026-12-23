@@ -6,16 +6,16 @@ Based on Andrej Karpathy's [ng-video-lecture](https://github.com/karpathy/ng-vid
 
 ## Project Structure
 
-- `src/prepare.py` — Reads `data/input.txt`, builds the 65-character vocabulary (`stoi`/`itos`), splits 90% train / 10% validation, and saves `train.bin`, `val.bin` (`uint16`), and `meta.pkl`.
-- `src/dataset.py` — Loads `.bin` files lazily using `np.memmap` and provides `get_batch()` returning shifted `(B, T)` `int64` input/target tensors.
-- `src/bigram.py` — Minimal Phase 2 Bigram baseline (`nn.Embedding(65, 65)`) with training loop and autoregressive `generate()`.
+- `legacy/prepare.py` — Reads `data/shakespeare_char/input.txt`, builds the 65-character vocabulary (`stoi`/`itos`), splits 90% train / 10% validation, and saves `train.bin`, `val.bin` (`uint16`), and `meta.pkl`.
+- `legacy/dataset.py` — Loads `.bin` files lazily using `np.memmap` and provides `get_batch()` returning shifted `(B, T)` `int64` input/target tensors.
+- `legacy/bigram.py` — Minimal Phase 2 Bigram baseline (`nn.Embedding(65, 65)`) with training loop and autoregressive `generate()`.
 - `src/attention_lab.ipynb` — Step-by-step notebook demonstrating causal `tril` averaging, `masked_fill(-inf)` + softmax, and single-head `Q`, `K`, `V` attention.
-- `src/model.py` — Full Pre-Norm `GPTModel` implementation, training loop with gradient clipping, and text generation.
+- `legacy/model.py` — Full Pre-Norm `GPTModel` implementation, training loop with gradient clipping, and text generation.
 - `EXPERIMENTS.md` — Detailed log of hyperparameters, train/validation losses, and generated text across all 6 phases.
 
 ## Model Architecture
 
-`src/model.py` follows a `(B, T, C)` tensor flow (batch size, sequence length, embedding dimension) across four stages:
+`legacy/model.py` follows a `(B, T, C)` tensor flow (batch size, sequence length, embedding dimension) across four stages:
 
 - **Embeddings:** Maps input token IDs `(B, T)` through `token_embedding_table` + `position_embedding_table` + `Dropout` → `(B, T, C)`.
 - **Stacked `DecoderBlock`s (`N` layers):** Each block uses Pre-Norm (`LayerNorm` before each sub-layer) and residual connections (`x = x + ...`):
@@ -45,7 +45,7 @@ See [EXPERIMENTS.md](./EXPERIMENTS.md) for full hyperparameter configurations, t
    source .venv/bin/activate
    pip install torch numpy tiktoken tqdm
    ```
-2. Place the Tiny Shakespeare corpus at `data/input.txt` and prepare the tokenized splits:
+2. Place the Tiny Shakespeare corpus at `data/shakespeare_char/input.txt` and prepare the tokenized splits:
    ```bash
    python src/prepare.py
    ```
