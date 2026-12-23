@@ -24,6 +24,7 @@ max_iter = 10000
 eval_iter = 1000
 max_tokens = 300
 dropout = 0.1
+n_layer = 4 #no of decoder blocks staked
 
 
 def decode(l):
@@ -87,6 +88,42 @@ class Multihead(nn.Module):
         out = self.dropout(out)
         return out #B,T,C
 
+class CausalSelfAttention(nn.Module):
+
+    def __init__(self , n_embed):
+        super().__init__()
+        self.query = nn.Linear(n_embed,n_embed,bias=False) #B,T,C
+        self.key = nn.Linear(n_embed, n_embed,bias=False)
+        self.value = nn.Linear(n_embed, n_embed,bias=False)
+        self.register_buffer('tril',torch.tril(torch.ones(block_size , block_size).view(1,1,block_size,block_size)))
+        self.dropout = nn.Dropout(dropout)
+        self.proj = nn.Linear(n_embed, n_embed)
+
+    def forward(self , x):
+        B,T,C = x.shape
+        q = self.query(x) #B,T,C
+        q = q.view(B,T,n_head,head_size).transpose(1,2) # q becomes B,n_head,T,head_size
+
+        k = self.key(x)
+        k = k.view(B,T,n_head,head_size).transpose(1,2)
+
+        wei = q @ k.transpose(-2,-1) / (k.shape[-1]**0.5) # dim of wei -> B,n_head,T,T
+        wei = wei.masked_fill(self.tril[:,:,:T,:T] == 0 , float('-inf'))
+        wei = F.softmax(wei , dim=-1)
+        wei = self.dropout(wei)
+
+        v = self.value(x)
+        v = v.view(B, T, n_head, head_size).transpose(1, 2)
+        out = wei @ v
+        # out -> B,n_head,T,head_size
+
+        #transpose converts B,n_head,T,head_size -> B,T,n_head,head_size
+        #view converts it back to the B,T,C format.
+        out = out.transpose(1,2).contiguous().view(B,T,C)
+
+        #calculate projection and then dropout.
+        return self.dropout(self.proj(out))
+
 # this is the networks that lets each token look at what it needs
 #it lets the model identify the next token better using NN
 #Computation within each token
@@ -112,7 +149,7 @@ class DecoderBlock(nn.Module):
     def __init__(self , n_embed , n_head):
         super().__init__()
         head_size = n_embed // n_head
-        self.sa_head = Multihead(n_head , head_size)
+        self.sa_head = CausalSelfAttention(n_embed)
         self.mlp = MultiLayerNN(n_embed)
         self.ln_sa = nn.LayerNorm(n_embed) # for normalizing the inputs to attention block
         self.ln_nn = nn.LayerNorm(n_embed) # for normalizing inputs to the MLP
@@ -132,10 +169,7 @@ class GPTModel(nn.Module):
         self.token_embedding_table = nn.Embedding(vocab_size , n_embed)
         self.position_embedding_table = nn.Embedding(block_size , n_embed)
         self.network = nn.Sequential(
-            DecoderBlock(n_embed , n_head),
-            DecoderBlock(n_embed , n_head),
-            DecoderBlock(n_embed, n_head),
-            DecoderBlock(n_embed, n_head),
+            *[DecoderBlock(n_embed , n_head) for _ in range(n_layer)],
             nn.LayerNorm(n_embed)  # last normalization layer
         )
         self.dropout = nn.Dropout(p=dropout)
