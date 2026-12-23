@@ -13,16 +13,17 @@ with open(os.path.join(dataset.PATH, 'meta.pkl'), mode='rb') as f:
     meta = pickle.load(f)
 
 batch_size = 32  # B
-block_size = 8  # T
-n_embed = 32  # C
+block_size = 64  # T
+n_embed = 128  # C
 n_head = 4
-head_size = n_embed // n_head # for single head attention only.
-learning_rate = 1e-3
+head_size = n_embed // n_head
+learning_rate = 1e-4
 vocab_size = meta['vocab_size']
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 max_iter = 10000
 eval_iter = 1000
 max_tokens = 300
+dropout = 0.1
 
 
 def decode(l):
@@ -55,6 +56,7 @@ class Head(nn.Module):
         self.key = nn.Linear( n_embed, head_size , bias = False)
         self.value = nn.Linear(n_embed, head_size, bias=False)
         self.register_buffer('tril' , torch.tril(torch.ones((block_size,block_size) , device=device)))
+        self.dropout = nn.Dropout(p=dropout)
 
     def forward(self , x):
         B,T,C = x.shape
@@ -65,6 +67,7 @@ class Head(nn.Module):
         wei = wei / (k.shape[-1] **0.5)
         wei = wei.masked_fill(self.tril[:T , :T] == 0 , float('-inf'))
         wei = F.softmax(wei , dim=-1)
+        wei = self.dropout(wei)
         v = self.value(x) #B,T,C
         out = wei @ v #B,T,C
         return out
@@ -73,20 +76,69 @@ class Multihead(nn.Module):
     #dividing a channel in multiple heads then concatenating them.
     def __init__(self , n_head , head_size):
         super().__init__()
-        self.sah_list = nn.ModuleList([Head(head_size=head_size) for _ in range(n_head)])
+        self.sah_list = nn.ModuleList([Head(head_size=head_size) for _ in range(n_head)]) #B,T,C
+        #Linear projections
+        self.proj = nn.Linear(n_embed , n_embed) #B,T,C
+        self.dropout = nn.Dropout(dropout)
 
     def forward(self , x):
-        return torch.cat([h(x) for h in self.sah_list],dim=-1)
+        out =  torch.cat([h(x) for h in self.sah_list],dim=-1)
+        out = self.proj(out)
+        out = self.dropout(out)
+        return out #B,T,C
+
+# this is the networks that lets each token look at what it needs
+#it lets the model identify the next token better using NN
+#Computation within each token
+class MultiLayerNN(nn.Module):
+    def __init__(self , n_embed):
+        super().__init__()
+        self.mlp = nn.Sequential(
+            nn.Linear(n_embed , 4 * n_embed), # B,T,C -> B,T,4*C
+            nn.GELU(), #activation function
+            # I was using ReLU but in standard it uses GELU?
+            # ans:- GELU has a smooth curves and lets us have small negative gradients too.
+            # also it solves the dying relu problem where x<0 deactivates the neuron.
+            nn.Linear(4 * n_embed , n_embed), #B,T,4*C -> B,T,C #linear projection
+            nn.Dropout(p=dropout)
+        )
+
+    def forward(self , x):
+        return self.mlp(x) #B,T,C
+
+#Below is the one Decoder block architecture
+
+class DecoderBlock(nn.Module):
+    def __init__(self , n_embed , n_head):
+        super().__init__()
+        head_size = n_embed // n_head
+        self.sa_head = Multihead(n_head , head_size)
+        self.mlp = MultiLayerNN(n_embed)
+        self.ln_sa = nn.LayerNorm(n_embed) # for normalizing the inputs to attention block
+        self.ln_nn = nn.LayerNorm(n_embed) # for normalizing inputs to the MLP
+
+    def forward(self,x):
+        #Residual addition in blocks
+        x = x + self.sa_head(self.ln_sa(x)) # pre normalization
+        x = x + self.mlp(self.ln_nn(x)) #pre normalization
+        return x
 
 
-class BigramModel(nn.Module):
+class GPTModel(nn.Module):
 
-    def __init__(self):
+    def __init__(self , n_embed , n_head):
         super().__init__()
         # define embeddings
         self.token_embedding_table = nn.Embedding(vocab_size , n_embed)
         self.position_embedding_table = nn.Embedding(block_size , n_embed)
-        self.sa_heads = Multihead(n_head , head_size)
+        self.network = nn.Sequential(
+            DecoderBlock(n_embed , n_head),
+            DecoderBlock(n_embed , n_head),
+            DecoderBlock(n_embed, n_head),
+            DecoderBlock(n_embed, n_head),
+            nn.LayerNorm(n_embed)  # last normalization layer
+        )
+        self.dropout = nn.Dropout(p=dropout)
         self.lm_head = nn.Linear(n_embed , vocab_size)
 
     def forward(self,x , target = None):
@@ -95,8 +147,9 @@ class BigramModel(nn.Module):
         token_embed = self.token_embedding_table(x) #B,T,C
         pos_embed = self.position_embedding_table(torch.arange(T ,device=device)) #T,C
         x_embed = token_embed + pos_embed #B,T,C
-        head_out = self.sa_heads(x_embed) # B,T,head_size = n_embed
-        logits = self.lm_head(head_out) # B,T,vocab_size
+        x_embed = self.dropout(x_embed)
+        out_network = self.network(x_embed)
+        logits = self.lm_head(out_network)
 
         if target is None :
             loss = None
@@ -111,7 +164,7 @@ class BigramModel(nn.Module):
 
     @torch.no_grad()
     def generate(self, x , max_tokens):
-
+        self.eval()
         for _ in range(max_tokens) :
 
             # can't have token size greater than block_size
@@ -129,12 +182,12 @@ class BigramModel(nn.Module):
             x_new = torch.multinomial(probs , num_samples=1) #B,1
 
             x = torch.concat((x , x_new) , dim = 1) #B,T+1
-
+        self.train()
         return x
 
 
 #model object
-model = BigramModel().to(device=device)
+model = GPTModel(n_embed , n_head).to(device=device)
 print(f"Trainable parameters : {sum(p.numel() for p in model.parameters())}")
 #optimizer
 optim = torch.optim.AdamW(model.parameters(),lr=learning_rate)

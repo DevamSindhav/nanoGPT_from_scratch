@@ -98,3 +98,31 @@
           
           I the to ke
         "
+
+### Phase f : GPT model
+-Decoder_blocks : 4
+- batch_size : 32
+- block_size : 64
+- n_embed : 128
+- n_head : 4
+- head_size : 128 // 4 = 32
+- token_embedding table : 65 * 128
+- position_embedding table : 8 * 128
+- parameters = 816705
+- learning_rate = 1e-4
+- iterations = 10000
+- training_loss : 1.6551
+- validation_loss : 1.7917
+- example text generated : 
+
+            " 
+                Joost But wo there it grome comfe,' their bonw timemphice
+                Tears thus lord; bened to comedicious for charings to,
+                We this brick too frong himself.
+          
+                QUEEN SIO:
+                So I thou for cave wish my mean rut not some: ever of fol
+                Porguite and stand and all
+                For one to sing's: 'tis and flangel of their with annow
+                T
+            "
