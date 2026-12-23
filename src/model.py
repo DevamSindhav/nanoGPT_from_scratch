@@ -15,7 +15,8 @@ with open(os.path.join(dataset.PATH, 'meta.pkl'), mode='rb') as f:
 batch_size = 32  # B
 block_size = 8  # T
 n_embed = 32  # C
-head_size = n_embed # for single head attention only.
+n_head = 4
+head_size = n_embed // n_head # for single head attention only.
 learning_rate = 1e-3
 vocab_size = meta['vocab_size']
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -30,6 +31,7 @@ def decode(l):
 
 @torch.no_grad()
 def eval_loss(model , iter):
+    model.eval()
     sum_train = 0
     sum_val = 0
     for i in range(100):
@@ -41,6 +43,7 @@ def eval_loss(model , iter):
         sum_val += loss_val.item()
     print(f"{iter} iteration : training loss : {sum_train/100}" , end=" | ")
     print(f"validation loss : {sum_val/100}")
+    model.train()
 
 
 class Head(nn.Module):
@@ -59,12 +62,21 @@ class Head(nn.Module):
         k = self.key(x) # B,T,C
 
         wei = q @ k.transpose(-2,-1) #B,T,C x B,C,T = B,T,T
-        wei = wei / (head_size**0.5)
+        wei = wei / (k.shape[-1] **0.5)
         wei = wei.masked_fill(self.tril[:T , :T] == 0 , float('-inf'))
         wei = F.softmax(wei , dim=-1)
         v = self.value(x) #B,T,C
         out = wei @ v #B,T,C
         return out
+
+class Multihead(nn.Module):
+    #dividing a channel in multiple heads then concatenating them.
+    def __init__(self , n_head , head_size):
+        super().__init__()
+        self.sah_list = nn.ModuleList([Head(head_size=head_size) for _ in range(n_head)])
+
+    def forward(self , x):
+        return torch.cat([h(x) for h in self.sah_list],dim=-1)
 
 
 class BigramModel(nn.Module):
@@ -74,7 +86,7 @@ class BigramModel(nn.Module):
         # define embeddings
         self.token_embedding_table = nn.Embedding(vocab_size , n_embed)
         self.position_embedding_table = nn.Embedding(block_size , n_embed)
-        self.sa_head = Head(n_embed)
+        self.sa_heads = Multihead(n_head , head_size)
         self.lm_head = nn.Linear(n_embed , vocab_size)
 
     def forward(self,x , target = None):
@@ -83,7 +95,7 @@ class BigramModel(nn.Module):
         token_embed = self.token_embedding_table(x) #B,T,C
         pos_embed = self.position_embedding_table(torch.arange(T ,device=device)) #T,C
         x_embed = token_embed + pos_embed #B,T,C
-        head_out = self.sa_head(x_embed) # B,T,head_size = n_embed
+        head_out = self.sa_heads(x_embed) # B,T,head_size = n_embed
         logits = self.lm_head(head_out) # B,T,vocab_size
 
         if target is None :
@@ -99,7 +111,7 @@ class BigramModel(nn.Module):
 
     @torch.no_grad()
     def generate(self, x , max_tokens):
-        model.eval()
+
         for _ in range(max_tokens) :
 
             # can't have token size greater than block_size
@@ -117,7 +129,7 @@ class BigramModel(nn.Module):
             x_new = torch.multinomial(probs , num_samples=1) #B,1
 
             x = torch.concat((x , x_new) , dim = 1) #B,T+1
-        model.train()
+
         return x
 
 

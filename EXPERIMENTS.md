@@ -43,7 +43,8 @@
 - block_size : 8
 - n_embed : 32
 - head_size : 32
-- embedding table : 65 * 32
+- token_embedding table : 65 * 32
+- position_embedding table : 8 * 32
 - parameters = 7553
 - learning_rate = 1e-3
 - iterations = 10000
@@ -62,4 +63,38 @@
         Hastaru zorou knowns, tof is heile mil; dill, bes iree sen cie lat Heridrovets, and Win ngarigoerabous lllind meal.
         -hul, onchiry ptupr aiss hew ye wllin's normopeeelaves
         Momy yu, dlilthak
+        "
+
+### Phase 4 : Bigram model with Multi attention head
+
+- batch_size : 32
+- block_size : 8
+- n_embed : 32
+- n_head : 4
+- head_size : 32 // 4 = 8
+- token_embedding table : 65 * 32
+- position_embedding table : 8 * 32
+- parameters = 7553
+- learning_rate = 1e-3
+- iterations = 10000
+- training_loss : 2.1767
+- validation_loss : 2.2208
+- example text generated : 
+
+        "Whe they bridcowd,
+          This by be madiren bube doe anth ther me?
+          I'd
+          My:
+          Waith foulque, vet?
+          Fedilad ane arcce my.
+          
+          Ond a wizenou waowns
+          Moof is heice mil;
+          I lon,
+          Whin wels, I in lat Helid ovett, and to pord on you mesel lind me litlish, courly sptur baiss hiwey.
+          
+          KING HIR BOLIZINO:
+          I whom.
+          
+          I the to ke
         "
