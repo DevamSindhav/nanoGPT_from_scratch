@@ -1,0 +1,83 @@
+import argparse
+import pickle
+import torch
+from pathlib import Path
+from src.model import GPTModel,GPTConfig
+
+def resolve_device(device : str) -> str :
+
+    if device == 'auto' :
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+    return device
+
+def load_checkpoint(ckpt_path : Path | str, device : str) :
+    ckpt_path = Path(ckpt_path)
+    if not ckpt_path.is_file() :
+        raise FileNotFoundError(f"{ckpt_path} is not a file.")
+
+    return torch.load(ckpt_path , map_location=device , weights_only=True)
+
+def load_tokenizer(data_dir : Path | str) :
+
+    with open(Path(data_dir)/'meta.pkl' , mode='rb') as f:
+        meta = pickle.load(f)
+
+    return meta['stoi'],meta['itos']
+
+def rebuild_model(ckpt : dict  , device : str) -> GPTModel:
+    # ** unpacks dic in separate ke value pair
+    model_config = GPTConfig(**ckpt['model_config_dict'])
+
+    #makes a model with same architecture
+    model = GPTModel(model_config).to(device=device)
+
+    # now load the weights saved
+    model.load_state_dict(ckpt['model_state_dict'])
+    model.eval()
+
+    return model
+
+def sample(ckpt_path : Path | str ,prompt:str = '' , num_sample : int = 1 , max_tokens : int = 300 ,device :str = 'auto' ) :
+
+    device = resolve_device(device)
+    ckpt_path = Path(ckpt_path)
+    ckpt_path = ckpt_path/'ckpt.pt' if ckpt_path.is_dir() else ckpt_path
+    ckpt = load_checkpoint( ckpt_path, device)
+
+    model = rebuild_model(ckpt, device)
+
+    stoi , itos = load_tokenizer(Path(ckpt['data_dir']))
+
+    def encode(s) :
+        return [stoi[ch] for ch in s]
+
+    def decode(l) :
+        return ''.join([itos[num] for num in l])
+
+    prompt_ids = (
+        torch.zeros((1,1),dtype=torch.long,device=device)) \
+        if prompt == '' \
+        else torch.tensor(encode(prompt),dtype=torch.long,device=device).unsqueeze(0) #(1,T_prompt)
+
+    for i in range(num_sample) :
+
+        out = model.generate(prompt_ids , max_tokens)
+        print(decode(out[0].tolist()))
+
+        print('-'*10)
+
+def main() :
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--ckpt_path' , default = Path('out/shakespeare_char') , type=Path)
+    parser.add_argument('--device' , default='auto')
+    parser.add_argument('--max_tokens' , default=300 , type=int)
+    parser.add_argument('--num_samples',default=1 , type = int)
+    parser.add_argument('--prompt' , default='')
+
+    args = parser.parse_args()
+
+    sample(ckpt_path=Path(args.ckpt_path),prompt=args.prompt,device=args.device,max_tokens=args.max_tokens,num_sample=args.num_samples)
+
+if __name__ == '__main__' :
+    main()
