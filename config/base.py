@@ -28,7 +28,7 @@ class TrainConfig :
             raise ValueError('learning_rate invalid')
         if self.batch_size <=0 :
             raise ValueError('batch_size invalid')
-        if self.grad_clip < 0 :
+        if self.grad_clip <= 0 :
             raise ValueError('grad_clip invalid')
 
         self.data_dir = Path(self.data_dir)
