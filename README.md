@@ -1,28 +1,32 @@
 # Decoder-Only GPT (PyTorch)
 
-This repository builds a character-level, Pre-Norm decoder-only GPT language model from scratch in PyTorch on the Tiny Shakespeare corpus. It progresses step-by-step from a simple Bigram baseline to multi-head causal self-attention and stacked Transformer blocks.
+This repository implements a character-level, Pre-Norm decoder-only GPT language model from scratch in PyTorch on the Tiny Shakespeare corpus. It is structured as a modular, config-driven pipeline separating data preparation, model architecture, training, and checkpoint-based inference.
 
 Based on Andrej Karpathy's [ng-video-lecture](https://github.com/karpathy/ng-video-lecture).
 
 ## Project Structure
 
-- `legacy/prepare.py` — Reads `data/shakespeare_char/input.txt`, builds the 65-character vocabulary (`stoi`/`itos`), splits 90% train / 10% validation, and saves `train.bin`, `val.bin` (`uint16`), and `meta.pkl`.
-- `legacy/dataset.py` — Loads `.bin` files lazily using `np.memmap` and provides `get_batch()` returning shifted `(B, T)` `int64` input/target tensors.
-- `legacy/bigram.py` — Minimal Phase 2 Bigram baseline (`nn.Embedding(65, 65)`) with training loop and autoregressive `generate()`.
-- `src/attention_lab.ipynb` — Step-by-step notebook demonstrating causal `tril` averaging, `masked_fill(-inf)` + softmax, and single-head `Q`, `K`, `V` attention.
-- `legacy/model.py` — Full Pre-Norm `GPTModel` implementation, training loop with gradient clipping, and text generation.
-- `EXPERIMENTS.md` — Detailed log of hyperparameters, train/validation losses, and generated text across all 6 phases.
+- `config/`
+  - `base.py` — `TrainConfig` dataclass bundling `model_config` (`GPTConfig`), `data_dir`, `out_dir`, optimizer/loop hyperparameters, and `__post_init__` validation.
+  - `shakespeare_char.py` & `shakespeare_debug.py` — Self-contained experiment presets (full 6-layer run vs. fast smoke-test run).
+- `src/prepare.py` — Tokenizes `data/<dataset>/input.txt` into a sorted character vocabulary (`stoi`/`itos`), splits 90/10 train/val, guards the `np.uint16` range, and writes `train.bin`, `val.bin`, and `meta.pkl`.
+- `src/dataset.py` — Provides `get_batch_data()` using lazy `np.memmap` reads to return shifted `(B, T)` `torch.int64` `(x, y)` tensors on CPU/CUDA.
+- `src/model.py` — Pure, side-effect-free `GPTConfig` + `GPTModel` (with `CausalSelfAttention`, `MultiLayerNN`, `DecoderBlock`, weight tying, and `generate()`).
+- `src/train.py` — Dynamically loads a `config/` preset, reads `vocab_size` from `meta.pkl`, trains with `AdamW` + gradient clipping, evaluates `eval_loss`, and saves best-validation checkpoints (`ckpt.pt`) via `asdict(model_config)`.
+- `src/sample.py` — Safely loads `ckpt.pt` (`weights_only=True`), reconstructs `GPTModel` from `model_config_dict`, loads `meta.pkl` from `data_dir`, and generates text from CLI prompts.
+- `src/attention_lab.ipynb` & `EXPERIMENTS.md` — Step-by-step causal attention lab and Phase 1–6 experiment logs.
 
 ## Model Architecture
 
-`legacy/model.py` follows a `(B, T, C)` tensor flow (batch size, sequence length, embedding dimension) across four stages:
+`src/model.py` processes inputs along a `(B, T, C)` tensor flow (batch size, sequence length, embedding dimension):
 
-- **Embeddings:** Maps input token IDs `(B, T)` through `token_embedding_table` + `position_embedding_table` + `Dropout` → `(B, T, C)`.
-- **Stacked `DecoderBlock`s (`N` layers):** Each block uses Pre-Norm (`LayerNorm` before each sub-layer) and residual connections (`x = x + ...`):
-  1. `CausalSelfAttention`: Projects `Q`, `K`, `V`, splits channels across `n_head` heads to `(B, n_head, T, head_size)`, applies `1/√(dₖ)` scaling + lower-triangular causal mask + softmax + `Dropout`, recombines to `(B, T, C)`, and applies output `proj` + `Dropout`.
-  2. `MultiLayerNN`: Per-token MLP with `Linear(C, 4*C)` → `GELU` → `Linear(4*C, C)` → `Dropout`.
-- **Output Head (`lm_head`):** Final `LayerNorm` → `Linear(C, vocab_size)` → logits `(B, T, 65)`.
-- **Training & Generation:** Trained with `F.cross_entropy`, `AdamW`, and `clip_grad_norm_(..., 1.0)`. `generate()` switches to `self.eval()`, crops context to `block_size`, and samples next tokens via `F.softmax` + `torch.multinomial`.
+1. **Token + Positional Embeddings:** Maps `(B, T)` token IDs through `token_embedding_table` `(vocab_size, C)` and `torch.arange(T)` through `position_embedding_table` `(block_size, C)` (with `T <= block_size`), adds them to produce `(B, T, C)`, and passes the sum into the network.
+2. **Embedding Dropout & `N` Stacked Pre-Norm `DecoderBlock`s:** Pre-Norm applies `LayerNorm` before each sub-layer and keeps the residual stream unnormalized (`x = x + sublayer(LayerNorm(x))`) for stable gradient flow across 6 layers:
+   - `CausalSelfAttention`: Projects `Q`, `K`, `V` (`bias=config.bias`), splits channels into `(B, n_head, T, head_size)`, computes scaled attention scores `QKᵀ / √(dₖ)`, masks future tokens (`tril == 0 → -inf`), applies `F.softmax(..., dim=-1)` + `Dropout`, aggregates `V`, merges heads back to `(B, T, C)`, and applies output `proj` + `Dropout`.
+   - `MultiLayerNN`: Per-token MLP (`Linear(C, 4*C)` → `GELU` → `Linear(4*C, C)` → `Dropout`).
+3. **Final `LayerNorm` & Weight-Tied `lm_head`:** Final `LayerNorm` → `Linear(C, vocab_size, bias=False)` sharing weights directly with `token_embedding_table.weight`, creating a unified `(vocab_size, C)` input/output representation and saving parameters.
+4. **Training vs. Inference Projection:** When `targets` is provided, projects all `(B, T, C)` tokens and flattens to `(B*T, vocab_size)` for `F.cross_entropy`. When `targets` is `None`, projects only the last position `[:, [-1], :]` → `(B, 1, vocab_size)` to skip unused compute.
+5. **Autoregressive `generate()`:** Runs under `@torch.no_grad()`, slides a `block_size` context window without truncating the full output sequence, and samples next tokens via `F.softmax` + `torch.multinomial`.
 
 ## Experiments & Progression
 
@@ -35,23 +39,33 @@ See [EXPERIMENTS.md](./EXPERIMENTS.md) for full hyperparameter configurations, t
 5. **4-Layer Pre-Norm GPT** (816,705 params, `block_size=64`, `n_embed=128`, `n_head=4`): `train: 1.6551` | `val: 1.7917` — adds `MultiLayerNN`, `LayerNorm`, residuals, and dropout; produces Shakespearean dialogue structure.
 6. **6-Layer Scaled GPT** (10,788,929 params, `block_size=256`, `n_embed=384`, `n_head=6`, `dropout=0.2`): `train: 1.2611` | `val: 1.5143` — long context + higher capacity produces coherent multi-line speeches.
 
-## Dependencies & Setup
+## Dependencies & Quickstart
 
-- **Python & Packages:** Python 3.12+, `torch`, `numpy`, `tiktoken`, `tqdm`
+- **Requirements:** Python 3.12+, `torch`, `numpy`, `tiktoken`, `tqdm`
 
-1. Create and activate a virtual environment, then install the required packages:
+Create and activate a virtual environment, then install dependencies:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch numpy tiktoken tqdm
+```
+
+Run the pipeline from the repository root using module (`-m`) commands:
+
+1. **Prepare dataset** (with Tiny Shakespeare placed at `data/shakespeare_char/input.txt`):
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install torch numpy tiktoken tqdm
+   python -m src.prepare --data_dir data/shakespeare_char
    ```
-2. Place the Tiny Shakespeare corpus at `data/shakespeare_char/input.txt` and prepare the tokenized splits:
+2. **Quick debug sanity check:**
    ```bash
-   python src/prepare.py
+   python -m src.train --config shakespeare_debug
    ```
-3. Run the Bigram baseline or the full GPT model:
+3. **Full training run:**
    ```bash
-   python src/bigram.py
-   # or
-   python src/model.py
+   python -m src.train --config shakespeare_char
+   ```
+4. **Sample from checkpoint:**
+   ```bash
+   python -m src.sample --ckpt_path out/shakespeare_char --prompt "KING:" --max_tokens 300 --num_samples 1
    ```
