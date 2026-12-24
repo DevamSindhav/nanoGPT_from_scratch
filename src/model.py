@@ -10,7 +10,7 @@ class GPTConfig:
     vocab_size: int = 65
     block_size : int = 256
     n_layer : int = 6
-    n_head : int = 4
+    n_head : int = 6
     n_embed : int = 384
     bias : bool = False
     dropout : float = 0.2
