@@ -38,7 +38,11 @@ def rebuild_model(ckpt : dict  , device : str) -> GPTModel:
 
     return model
 
-def sample(ckpt_path : Path | str ,prompt:str = '' , num_sample : int = 1 , max_tokens : int = 300 ,device :str = 'auto' ) :
+def sample(ckpt_path : Path | str ,prompt:str = '' ,temperature : float = 1.0, top_k : int | None = None, num_sample : int = 1 , max_tokens : int = 300 ,device :str = 'auto' ) :
+    if temperature <= 0 :
+        raise ValueError("Invalid temperature value.")
+    if top_k is not None and top_k <= 0 :
+        raise ValueError("Invalid top_k value.")
 
     device = resolve_device(device)
     ckpt_path = Path(ckpt_path)
@@ -63,7 +67,7 @@ def sample(ckpt_path : Path | str ,prompt:str = '' , num_sample : int = 1 , max_
 
     for i in range(num_sample) :
 
-        out = model.generate(prompt_ids , max_tokens)
+        out = model.generate(inx=prompt_ids , temperature=temperature , top_k=top_k , max_tokens=max_tokens)
         print(decode(out[0].tolist()))
 
         print('-'*10)
@@ -75,10 +79,12 @@ def main() :
     parser.add_argument('--max_tokens' , default=300 , type=int)
     parser.add_argument('--num_samples',default=1 , type = int)
     parser.add_argument('--prompt' , default='')
+    parser.add_argument('--temperature', default=1.0 , type=float)
+    parser.add_argument('--top_k', default=None, type=int)
 
     args = parser.parse_args()
 
-    sample(ckpt_path=Path(args.ckpt_path),prompt=args.prompt,device=args.device,max_tokens=args.max_tokens,num_sample=args.num_samples)
+    sample(ckpt_path=Path(args.ckpt_path),prompt=args.prompt,temperature=args.temperature , top_k=args.top_k,device=args.device,max_tokens=args.max_tokens,num_sample=args.num_samples)
 
 if __name__ == '__main__' :
     main()

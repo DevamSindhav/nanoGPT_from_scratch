@@ -202,7 +202,7 @@ class GPTModel(nn.Module) :
         return logits , loss
 
     @torch.no_grad()
-    def generate(self,inx : torch.Tensor , max_tokens : int = 1000):
+    def generate(self,inx : torch.Tensor,temperature : float = 1.0 ,top_k : int | None = None, max_tokens : int = 1000):
         self.eval()
         for i in range(max_tokens):
             # ip should not be greater than block_size
@@ -215,8 +215,18 @@ class GPTModel(nn.Module) :
             #only last logits for predicting the next token
             logits = logits[: , -1 , :]
 
+            # temperature : if temp is less than 1 then it creates spikes around more probable tokens
+            # i.e. widens the gap between the more probable and less probable tokens
+            logits = logits / temperature
+
+            #top_k: look at the top K most likely tokens only  and sample from them only.
+            if top_k is not None :
+                v,_ = torch.topk(logits , min(top_k , logits.size(-1)))
+                logits[logits < v[: , [-1]]] = float('-inf')
+
             #converting logits to probabilities
-            probabilities = F.softmax(logits,dim=-1)
+
+            probabilities = F.softmax(logits ,dim=-1)
 
             #new generated tokens through random sampling
             inx_new = torch.multinomial(probabilities , num_samples=1) #(B,1)
