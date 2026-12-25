@@ -7,8 +7,8 @@ class TrainConfig :
     model_config : GPTConfig
     data_dir : Path | str = Path('data/shakespeare_char')
     out_dir : Path | str = Path('out/shakespeare_char')
-    max_iterations : int = 10000
-    eval_interval : int = 1000
+    max_iterations : int = 15000
+    eval_interval : int = 500
     eval_iterations : int = 100
     learning_rate : float = 1e-4
     batch_size : int = 32

@@ -156,3 +156,46 @@
                 Brid till I did all and with goodly half to hell,
                 Tell the world wicking spirit
             "
+### Phase 7 : GPT model Scaled (~10M) + 5000 More iterations + weight tying + bias = False
+- Decoder_blocks : 6
+- batch_size : 32
+- block_size : 256
+- n_embed : 384
+- n_head : 6
+- head_size : 384 // 6 = 64
+- token_embedding table : 65 * 384
+- position_embedding table : 256 * 384
+- parameters = 10745088 (~10M)
+- learning_rate = 1e-4
+- iterations = 15000
+- dropout : 0.2
+- training_loss : 1.2429
+- validation_loss : 1.5083
+  - example text generated : 
+    - prompt given : "KING"
+
+              " 
+                  KING RICHARD III:
+                  Thou call consul. Welcome, would move it so;
+                  Thou was quick? Though the unnature of his eye.
+                
+                  PAULINA:
+                  Yes, he see you?
+                
+                  HUCIO:
+                  I cannot it but that, I'ld meec Lauunt, if
+                  I am a compassion of this moirest of the King At anointed self,
+                  Say the facours of me.
+                
+                  VOLUMNIA:
+                  Marry, pray parent!
+                  I think your own contrary: Well, I do not spoke.
+                
+                  VOMPEY:
+                  Madam, sir.
+                  you stand I: peaced fair you were market!
+                
+                  PETRUCHIO:
+                  Welcome, do, be other Dead on my court and not
+                  That may had most needful 
+              "

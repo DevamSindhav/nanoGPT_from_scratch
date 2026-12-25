@@ -46,6 +46,7 @@ def sample(ckpt_path : Path | str ,prompt:str = '' , num_sample : int = 1 , max_
     ckpt = load_checkpoint( ckpt_path, device)
 
     model = rebuild_model(ckpt, device)
+    print(f"Trainable Parameters : " , sum(p.numel() for p in model.parameters()))
 
     stoi , itos = load_tokenizer(Path(ckpt['data_dir']))
 
