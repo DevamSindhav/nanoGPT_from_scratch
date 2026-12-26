@@ -1,3 +1,4 @@
+import math
 import time
 import argparse
 import pickle
@@ -29,6 +30,21 @@ def resolve_device(device : str) -> str :
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
     return device
+
+#helper function to implement learning rate decay
+def get_lr(step : int ,config : TrainConfig) -> float :
+
+    if config.decay_lr :
+        if step < config.warmup_iter :
+            return config.max_lr * ((step + 1) / config.warmup_iter)
+
+        r = (step - config.warmup_iter) / max(1 , config.max_iterations - config.warmup_iter)
+        c = 0.5 * (1 + math.cos(math.pi * r))
+
+        return config.min_lr + (c * (config.max_lr - config.min_lr))
+
+    return config.max_lr
+
 
 @torch.no_grad()
 def eval_loss(model : GPTModel , config : TrainConfig)->tuple[float,float] :
@@ -79,7 +95,7 @@ def train(config : TrainConfig) -> None :
     #model training
     model = GPTModel(config.model_config).to(device=config.device)
 
-    optimizer = torch.optim.AdamW(model.parameters(),lr = config.learning_rate)
+    optimizer = torch.optim.AdamW(model.parameters(),lr = config.max_lr)
 
     device_type = torch.device(config.device).type
     dtype = torch.bfloat16 if device_type == 'cuda' and torch.cuda.is_bf16_supported() else torch.float16
@@ -95,7 +111,9 @@ def train(config : TrainConfig) -> None :
 
     best_val_loss = float('inf')
     #training loop
-    for i in range(config.max_iterations) :
+    for step in range(config.max_iterations) :
+        lr = get_lr(step , config)
+        for param_groups in optimizer.param_groups : param_groups['lr'] = lr
 
         #load data
         x,y =\
@@ -133,11 +151,12 @@ def train(config : TrainConfig) -> None :
         scaler.update()
 
         #evaluation of train and val loss
-        if i % config.eval_interval == 0 or i == config.max_iterations - 1:
+        if step % config.eval_interval == 0 or step == config.max_iterations - 1:
             train_loss ,val_loss = eval_loss(model=model , config = config)
 
-            print(f'{i} iteration Training loss : {train_loss} |', end=" ")
+            print(f'{step} iteration Training loss : {train_loss} |', end=" ")
             print(f'Validation loss : {val_loss}')
+            print(f'learning rate : {lr :.4}')
             print(time.perf_counter() - t0 ,' sec', end='\n\n')
 
             t0 = time.perf_counter()
@@ -154,7 +173,7 @@ def train(config : TrainConfig) -> None :
                     #model configs
                     'model_config_dict' : asdict(config.model_config),
                     #iteration at which the model was saved
-                    'iter_num' : i+1,
+                    'iter_num' : step+1,
                     #best val observed till this iteration
                     'best_val_loss' : best_val_loss,
                     #dir from which we took data

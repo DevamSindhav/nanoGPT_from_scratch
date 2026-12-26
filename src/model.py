@@ -22,7 +22,6 @@ class GPTConfig:
         if not 0 <= self.dropout < 1.0 :
             raise ValueError('Dropout parameter not valid.')
 
-
 class CausalSelfAttention(nn.Module):
 
     def __init__(self , config : GPTConfig):

@@ -9,6 +9,7 @@ config = TrainConfig(
         block_size=64
     ),
     max_iterations = 10,
+    warmup_iter=2,
     eval_interval=1,
     eval_iterations=1,
     out_dir='out/shakespeare_debug'
