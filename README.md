@@ -41,6 +41,8 @@ See [EXPERIMENTS.md](./EXPERIMENTS.md) for full hyperparameter configurations, t
 7. **Weight-Tied + `bias=False` GPT** (10,745,088 params, `lr=1e-4`, 15,000 iters, ~58 min): `train: 1.2429` | `val: 1.5083` — weight tying and bias removal trim 43,841 parameters while slightly improving validation loss.
 8. **Mixed Precision + SDPA + Cosine LR Schedule** (`torch.amp` `bfloat16`, `F.scaled_dot_product_attention`, 200-step warmup + cosine decay `6e-4 → 6e-5`, `temperature`/`top_k` sampling, 7,000 iters, ~10 min): `train: 1.1592` | `val: 1.4873` — reaches lower validation loss in less than half the steps and nearly 6× less wall-clock time.
 
+- **Overfitting can be observed in phases 6 to 8 because of complex network, large number of parameters and lack of sufficient training data.**
+
 ## Dependencies & Quickstart
 
 - **Requirements:** Python 3.12+, `torch`, `numpy`, `tiktoken`, `tqdm`
