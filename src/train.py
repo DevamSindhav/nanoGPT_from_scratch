@@ -43,10 +43,18 @@ def eval_loss(model : GPTModel , config : TrainConfig)->tuple[float,float] :
             get_batch_data(config.data_dir, batch_size=config.batch_size,
                            block_size=config.model_config.block_size, split='val', device=config.device)
 
-        _,loss_train = model(x_train,y_train)
-        sum_train += loss_train.item()
+        device_type = torch.device(resolve_device(config.device)).type
 
-        _,loss_val = model(x_val , y_val)
+        dtype = torch.bfloat16 if device_type == 'cuda' and torch.cuda.is_bf16_supported() else torch.float16
+
+        enabled = (device_type == 'cuda')
+
+        with torch.amp.autocast(device_type=device_type , dtype=dtype , enabled=enabled) :
+            #for same precision and speed as training.
+            _,loss_train = model(x_train,y_train)
+            _,loss_val = model(x_val , y_val)
+
+        sum_train += loss_train.item()
         sum_val += loss_val.item()
 
     train_loss = sum_train / config.eval_iterations
@@ -73,6 +81,15 @@ def train(config : TrainConfig) -> None :
 
     optimizer = torch.optim.AdamW(model.parameters(),lr = config.learning_rate)
 
+    device_type = torch.device(config.device).type
+    dtype = torch.bfloat16 if device_type == 'cuda' and torch.cuda.is_bf16_supported() else torch.float16
+    #scaler for automatic mixed precision training
+    #enabled ensures it only activates when training on gpu i.e. cuda
+    #enable gradsacler only when on cuda and dtype is float16
+    # if we are on cpu or bfloat16 we dont need scaler as bfloat16 will not require scaling
+    #as bfloat16 is roughly same range as fp31
+    scaler = torch.amp.GradScaler(enabled=( device_type== 'cuda' and dtype == torch.float16))
+
     # counter
     t0 = time.perf_counter()
 
@@ -85,8 +102,12 @@ def train(config : TrainConfig) -> None :
             get_batch_data(config.data_dir , batch_size=config.batch_size ,
                        block_size=config.model_config.block_size , device=config.device)
 
-        #calculate logits
-        logits,loss = model(x,y)
+        #only enable amp when we have cuda device.
+        with torch.amp.autocast(device_type=device_type, dtype=dtype ,enabled=( device_type== 'cuda')) :
+            #above will take care of all the casting needed depending on operations
+            #will use fp16 when possible and fp32 otherwise.
+            #calculate logits
+            logits,loss = model(x,y)
 
         #clear previous gradient
         #set_to_none True means directly assigns None to the grad
@@ -94,7 +115,11 @@ def train(config : TrainConfig) -> None :
         optimizer.zero_grad(set_to_none=True)
 
         #calculate gradient
-        loss.backward()
+        #first scale and then perform backward() i.e. grad calculation in fp16.
+        scaler.scale(loss).backward()
+
+        # unscale the grads
+        scaler.unscale_(optimizer)
 
         #gradient clipping
         #protects from sudden gradient spike that may disturb
@@ -102,7 +127,10 @@ def train(config : TrainConfig) -> None :
         torch.nn.utils.clip_grad_norm_(model.parameters(), config.grad_clip)
 
         #update weights
-        optimizer.step()
+        scaler.step(optimizer)
+
+        #update the scaler as needed for dynamic grad scaling
+        scaler.update()
 
         #evaluation of train and val loss
         if i % config.eval_interval == 0 or i == config.max_iterations - 1:

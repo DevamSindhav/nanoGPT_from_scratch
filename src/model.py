@@ -40,12 +40,13 @@ class CausalSelfAttention(nn.Module):
         #layers
         self.query = nn.Linear(self.n_embed , self.n_embed,bias = self.bias)
         self.key = nn.Linear(self.n_embed, self.n_embed, bias=self.bias)
-        self.value = nn.Linear(self.n_embed, self.n_embed, bias=self.bias) # all three B,T,C
+        self.value = nn.Linear(self.n_embed, self.n_embed, bias=self.bias) # all three outputs are B,T,C
 
         #B,n_head,T,T
-        self.register_buffer('tril' , torch.tril(torch.ones((self.block_size , self.block_size)).view(1,1,self.block_size,self.block_size)))
+        #NOT NEEDED if we use scaled dot product attention
+        #self.register_buffer('tril' , torch.tril(torch.ones((self.block_size , self.block_size)).view(1,1,self.block_size,self.block_size)))
 
-        self.dropout = nn.Dropout(p = self.dropout)
+        self.dropout_obj = nn.Dropout(p = self.dropout)
 
         self.proj = nn.Linear(self.n_embed , self.n_embed , bias=self.bias)
 
@@ -57,24 +58,29 @@ class CausalSelfAttention(nn.Module):
 
         k = self.key(inx).view(B,T,self.n_head , self.head_size).transpose(1,2)
 
+        v = self.value(inx).view(B, T, self.n_head, self.head_size).transpose(1, 2)
+
         #weight calculations
-        wei = (q @ k.transpose(-2,-1)) #result -> B,n_head,T,T
-
+        # wei = (q @ k.transpose(-2,-1)) #result -> B,n_head,T,T
         #scale
-        wei = wei / (k.shape[-1] ** 0.5)
+        # wei = wei / (k.shape[-1] ** 0.5)
+        #
+        # #causal mask
+        # wei = wei.masked_fill(self.tril[:,:,:T,:T] == 0 , float('-inf'))
+        #
+        # wei = F.softmax(wei , dim = -1)
+        #
+        # #dropouts
+        # wei = self.dropout_obj(wei) # B,n_head,T,T
+        #
+        # out = wei @ v # result-> B,n_head,T,head_Size
 
-        #causal mask
-        wei = wei.masked_fill(self.tril[:,:,:T,:T] == 0 , float('-inf'))
+        #above whole can be replaced using scaled_dot_product_attention
 
-        wei = F.softmax(wei , dim = -1)
+        #this helps to use dedicated pieces of hardware in GPU for the attention calculation.
 
-        #dropouts
-        wei = self.dropout(wei) # B,n_head,T,T
-
-        #value vec
-        v = self.value(inx).view(B,T,self.n_head , self.head_size).transpose(1,2)
-
-        out = wei @ v # result-> B,n_head,T,head_Size
+        #dropout_p use only when training else assign it 0.0
+        out = F.scaled_dot_product_attention(q,k,v,attn_mask=None,dropout_p=self.dropout if self.training else 0.0,is_causal=True)
 
         out = out.transpose(1,2) #result -> B,T,n_head,head_size
 
@@ -83,7 +89,7 @@ class CausalSelfAttention(nn.Module):
         #Linear projections
         out = self.proj(out)
 
-        return self.dropout(out)
+        return self.dropout_obj(out)
 
 class MultiLayerNN(nn.Module) :
 
@@ -185,7 +191,7 @@ class GPTModel(nn.Module) :
 
         if target is None :
             #here bcs there is no target we only need last logits to calculate the next token
-            #so why bother processing whole dimension across all B
+            #so why bother processing whole dimension across all T
             #only last token of all B is enough
             logits = self.lm_head(out_network[: , [-1] , :])
             loss = None
@@ -241,6 +247,7 @@ if __name__ == '__main__' :
 
     model = GPTModel(GPTConfig())
 
+    print(f'Trainable parameters : {sum(p.numel() for p in model.parameters())}')
     print(model.token_embedding_table.weight is model.lm_head.weight)
 
     print(model.generate(torch.tensor([[0]],dtype=torch.long) , max_tokens=15))
