@@ -172,7 +172,7 @@
 - dropout : 0.2
 - training_loss : 1.2429
 - validation_loss : 1.5083
-- time_for_training : ~58 min
+- time_for_training : ~58 min (115 s / 500 iters)
 - example text generated : 
   - prompt given : "KING"
 
@@ -200,4 +200,50 @@
                 PETRUCHIO:
                 Welcome, do, be other Dead on my court and not
                 That may had most needful 
+            "
+### Phase 8 : GPT model Scaled (~10M) + above model + learning rate decay + Mixed precision training + scaled dot product attention + Inference parameters
+- Decoder_blocks : 6
+- batch_size : 32
+- block_size : 256
+- n_embed : 384
+- n_head : 6
+- head_size : 384 // 6 = 64
+- token_embedding table : 65 * 384
+- position_embedding table : 256 * 384
+- parameters = 10745088 (~10M)
+- max_learning_rate = 6e-4
+- min_learning_rate = 6e-5
+- warmup_iterations = 200
+- total_iterations = 7000
+- dropout : 0.2
+- training_loss : 1.1592
+- validation_loss : 1.4873
+- time_for_training : ~10min (40 s / 500 iters)
+- example text generated : 
+  - temperature : 0.9
+  - top_k : 20
+  - prompt given : "KING"
+
+            " 
+                KING EDWARD IV:
+                What, to desperate? what, when 'tis not, if he
+                I proved yielded.
+                
+                CLARENCE:
+                I was; but forbear my new desert.
+                Good lords, God sweet damned is this mornows,
+                And then, of bloody and friends at my state,
+                Which is to all the pretty to the world.
+                For I have sworn not of him, my lord;
+                Strikely lords; say you are good no less.
+                
+                KING RICHARD III:
+                No, good news not marry.
+                
+                QUEEN ELIZABETH:
+                O, but the gods not so desperately!
+                
+                KING HENRY VI:
+                Why then shows the gods of water for this,
+                Hath lose
             "
