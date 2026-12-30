@@ -190,7 +190,7 @@ class GPTModel(nn.Module) :
             #here bcs there is no target we only need last logits to calculate the next token
             #so why bother processing whole dimension across all T
             #only last token of all B is enough
-            logits = self.lm_head(out_network[: , [-1] , :])
+            logits = self.lm_head(out_network[: , [-1] , :]) # B,1,C
             loss = None
 
         else :

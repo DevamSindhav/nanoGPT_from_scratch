@@ -102,7 +102,7 @@ def train(config : TrainConfig) -> None :
     #scaler for automatic mixed precision training
     #enabled ensures it only activates when training on gpu i.e. cuda
     #enable gradsacler only when on cuda and dtype is float16
-    # if we are on cpu or bfloat16 we dont need scaler as bfloat16 will not require scaling
+    # if we are on cpu or bfloat16 we don't need scaler as bfloat16 will not require scaling
     #as bfloat16 is roughly same range as fp31
     scaler = torch.amp.GradScaler(enabled=( device_type== 'cuda' and dtype == torch.float16))
 
@@ -170,6 +170,8 @@ def train(config : TrainConfig) -> None :
                     'model_state_dict' : model.state_dict(),
                     #optimizers state to resume training from same model
                     'optimizer_state_dict' : optimizer.state_dict(),
+                    #tokenizer used
+                    'tokenizer' : meta.get('tokenizer'),
                     #model configs
                     'model_config_dict' : asdict(config.model_config),
                     #iteration at which the model was saved

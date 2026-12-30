@@ -3,6 +3,8 @@ import pickle
 import torch
 from pathlib import Path
 from src.model import GPTModel,GPTConfig
+from src.tokenizers import load_tokenizer,BaseTokenizer
+
 
 def resolve_device(device : str) -> str :
 
@@ -18,12 +20,12 @@ def load_checkpoint(ckpt_path : Path | str, device : str) :
 
     return torch.load(ckpt_path , map_location=device , weights_only=True)
 
-def load_tokenizer(data_dir : Path | str) :
+def load_tokenizer_from_meta(data_dir : Path | str) -> BaseTokenizer :
 
     with open(Path(data_dir)/'meta.pkl' , mode='rb') as f:
         meta = pickle.load(f)
 
-    return meta['stoi'],meta['itos']
+    return load_tokenizer(meta=meta)
 
 def rebuild_model(ckpt : dict  , device : str) -> GPTModel:
     # ** unpacks dic in separate ke value pair
@@ -52,23 +54,17 @@ def sample(ckpt_path : Path | str ,prompt:str = '' ,temperature : float = 1.0, t
     model = rebuild_model(ckpt, device)
     print(f"Trainable Parameters : " , sum(p.numel() for p in model.parameters()))
 
-    stoi , itos = load_tokenizer(Path(ckpt['data_dir']))
-
-    def encode(s) :
-        return [stoi[ch] for ch in s]
-
-    def decode(l) :
-        return ''.join([itos[num] for num in l])
+    tokenizer = load_tokenizer_from_meta(Path(ckpt['data_dir']))
 
     prompt_ids = (
-        torch.zeros((1,1),dtype=torch.long,device=device)) \
-        if prompt == '' \
-        else torch.tensor(encode(prompt),dtype=torch.long,device=device).unsqueeze(0) #(1,T_prompt)
+        torch.tensor(tokenizer.encode('\n'),dtype=torch.long,device=device).unsqueeze(0)) \
+        if prompt == '\n' or prompt == ''\
+        else torch.tensor(tokenizer.encode(prompt),dtype=torch.long,device=device).unsqueeze(0) #(1,T_prompt)
 
     for i in range(num_sample) :
 
         out = model.generate(inx=prompt_ids , temperature=temperature , top_k=top_k , max_tokens=max_tokens)
-        print(decode(out[0].tolist()))
+        print(tokenizer.decode(out[0].tolist()))
 
         print('-'*10)
 
@@ -76,9 +72,9 @@ def main() :
     parser = argparse.ArgumentParser()
     parser.add_argument('--ckpt_path' , default = Path('out/shakespeare_char') , type=Path)
     parser.add_argument('--device' , default='auto')
-    parser.add_argument('--max_tokens' , default=300 , type=int)
+    parser.add_argument('--max_tokens' , default=500 , type=int)
     parser.add_argument('--num_samples',default=1 , type = int)
-    parser.add_argument('--prompt' , default='')
+    parser.add_argument('--prompt' , default='\n')
     parser.add_argument('--temperature', default=1.0 , type=float)
     parser.add_argument('--top_k', default=None, type=int)
 

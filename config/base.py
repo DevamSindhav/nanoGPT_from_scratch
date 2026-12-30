@@ -17,7 +17,7 @@ class TrainConfig :
     #learning rate decay params
     decay_lr : bool = True
     max_lr : float = 6e-4 #max_lr
-    min_lr : float = max_lr / 10 #standard is
+    min_lr : float = 6e-5 #standard is max_lr/10
     warmup_iter : int = 200
 
 
