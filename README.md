@@ -1,6 +1,6 @@
 # Decoder-Only GPT (PyTorch)
 
-This repository implements a character-level, Pre-Norm decoder-only GPT language model from scratch in PyTorch on the Tiny Shakespeare corpus. It is structured as a modular, config-driven pipeline separating data preparation, model architecture, training, and checkpoint-based inference.
+This repository implements a Pre-Norm decoder-only GPT language model from scratch in PyTorch with a pluggable tokenizer package (character-level and UTF-8 byte-level), trained on Tiny Shakespeare and TinyStories V2. It is structured as a modular, config-driven pipeline separating tokenization, data preparation, model architecture, training, and checkpoint-based inference.
 
 Based on Andrej Karpathy's [ng-video-lecture](https://github.com/karpathy/ng-video-lecture).
 
@@ -8,13 +8,21 @@ Based on Andrej Karpathy's [ng-video-lecture](https://github.com/karpathy/ng-vid
 
 - `config/`
   - `base.py` — `TrainConfig` dataclass bundling `model_config` (`GPTConfig`), `data_dir`, `out_dir`, optimizer/loop hyperparameters, LR schedule fields (`decay_lr`, `max_lr`, `min_lr`, `warmup_iter`), and `__post_init__` validation.
-  - `shakespeare_char.py` & `shakespeare_debug.py` — Self-contained experiment presets (full 6-layer run vs. fast smoke-test run).
-- `src/prepare.py` — Tokenizes `data/<dataset>/input.txt` into a sorted character vocabulary (`stoi`/`itos`), splits 90/10 train/val, guards the `np.uint16` range, and writes `train.bin`, `val.bin`, and `meta.pkl`.
-- `src/dataset.py` — Provides `get_batch_data()` using lazy `np.memmap` reads to return shifted `(B, T)` `torch.int64` `(x, y)` tensors on CPU/CUDA.
+  - `shakespeare_char.py` & `shakespeare_debug.py` — Tiny Shakespeare experiment presets (full 6-layer run vs. fast smoke-test run).
+  - `tinystories_byte.py` — TinyStories V2 UTF-8 byte-level baseline preset (6-layer GPT, `batch_size=64`, `dropout=0.0`, `20,000` iterations).
+- `data/`
+  - `shakespeare/prepare.py` — Tokenizes Tiny Shakespeare (`input.txt`), splits 90/10 train/val, and writes `train.bin`, `val.bin` (`np.uint16`), and `meta.pkl`.
+  - `tinystories/prepare.py` — Chunked streaming preprocessor for the ~2.1 GB TinyStories V2 corpus (`TinyStoriesV2-GPT4-train.txt` / `valid.txt`), encoding in bounded RAM chunks into `train.bin`, `val.bin` (`np.uint16`), and `meta.pkl` (including exact token and UTF-8 byte counts for Bits Per Byte evaluation).
+- `src/tokenizers/`
+  - `basetokenizer.py` — Abstract `BaseTokenizer` interface (`name`, `vocab_size`, `encode`, `decode`, `to_meta`, `from_meta`).
+  - `chartokenizer.py` — `CharTokenizer` mapping a dataset's character vocabulary via `stoi`/`itos`.
+  - `bytetokenizer.py` — Lossless UTF-8 `ByteTokenizer` (`vocab_size=256`, zero `<unk>` tokens, `errors="replace"` safe decoding).
+  - `__init__.py` — Package exports and `load_tokenizer(meta)` factory for reconstructing tokenizers dynamically from `meta.pkl`.
+- `src/dataset.py` — Tokenizer-agnostic `get_batch_data()` using lazy `np.memmap` reads to return shifted `(B, T)` `torch.int64` `(x, y)` tensors on CPU/CUDA (handles multi-gigabyte binary shards without loading them into RAM).
 - `src/model.py` — Pure, side-effect-free `GPTConfig` + `GPTModel` (with `F.scaled_dot_product_attention` inside `CausalSelfAttention`, `MultiLayerNN`, `DecoderBlock`, weight tying, and `temperature` / `top_k` sampling inside `generate()`).
-- `src/train.py` — Dynamically loads a `config/` preset, reads `vocab_size` from `meta.pkl`, trains with `torch.amp` mixed precision (`bfloat16` / `float16` + `GradScaler`), `AdamW`, gradient clipping, and linear warmup + cosine LR decay, evaluates `eval_loss`, and saves best-validation checkpoints (`ckpt.pt`) via `asdict(model_config)`.
-- `src/sample.py` — Safely loads `ckpt.pt` (`weights_only=True`), reconstructs `GPTModel` from `model_config_dict`, loads `meta.pkl` from `data_dir`, and generates text from CLI prompts with `--temperature` and `--top_k` sampling flags.
-- `src/attention_lab.ipynb` & `EXPERIMENTS.md` — Step-by-step causal attention lab and Phase 1–8 experiment logs.
+- `src/train.py` — Dynamically loads a `config/` preset, pulls `vocab_size` from `meta.pkl`, trains with `torch.amp` mixed precision (`bfloat16` / `float16` + `GradScaler`), `AdamW`, gradient clipping, and linear warmup + cosine LR decay, evaluates `eval_loss`, and saves best-validation checkpoints (`ckpt.pt`) with `model_config_dict` and `tokenizer` metadata.
+- `src/sample.py` — Safely loads `ckpt.pt` (`weights_only=True`), reconstructs `GPTModel` from `model_config_dict`, loads the matching tokenizer via `src.tokenizers.load_tokenizer(meta)` (with a tokenizer-safe newline fallback for empty prompts), and generates text from CLI prompts with `--temperature` and `--top_k` flags.
+- `src/attention_lab.ipynb` & `EXPERIMENTS.md` — Step-by-step causal attention lab and Phase 1–9 experiment logs.
 
 ## Model Architecture
 
@@ -40,8 +48,9 @@ See [EXPERIMENTS.md](./EXPERIMENTS.md) for full hyperparameter configurations, t
 6. **6-Layer Scaled GPT** (10,788,929 params, `block_size=256`, `n_embed=384`, `n_head=6`, `dropout=0.2`): `train: 1.2611` | `val: 1.5143` — long context + higher capacity produces coherent multi-line speeches.
 7. **Weight-Tied + `bias=False` GPT** (10,745,088 params, `lr=1e-4`, 15,000 iters, ~58 min): `train: 1.2429` | `val: 1.5083` — weight tying and bias removal trim 43,841 parameters while slightly improving validation loss.
 8. **Mixed Precision + SDPA + Cosine LR Schedule** (`torch.amp` `bfloat16`, `F.scaled_dot_product_attention`, 200-step warmup + cosine decay `6e-4 → 6e-5`, `temperature`/`top_k` sampling, 7,000 iters, ~10 min): `train: 1.1592` | `val: 1.4873` — reaches lower validation loss in less than half the steps and nearly 6× less wall-clock time.
+9. **TinyStories V2 Byte-Level Baseline** (10,818,432 params, UTF-8 `vocab_size=256`, `batch_size=64`, `dropout=0.0`, 20,000 iters / ~327.7M tokens, ~48 min): `train: 0.5543 (0.7997 BPB)` | `val: 0.5589 (0.8063 BPB)` — zero overfitting across ~14.7% of one pass; generates coherent, moral-driven children's stories while exposing the 256-byte context cliff as the benchmark for upcoming BPE tokenization.
 
-- **Overfitting can be observed in phases 6 to 8 because of complex network, large number of parameters and lack of sufficient training data.**
+- **Overfitting vs. Scale:** Phases 6–8 overfit on Tiny Shakespeare (~1.1M chars) because model capacity far exceeds dataset size. Scaling to TinyStories V2 (~2.23B bytes) in Phase 9 eliminates overfitting completely (`train ≈ val`) even with `dropout=0.0`.
 
 ## Dependencies & Quickstart
 
@@ -57,9 +66,11 @@ pip install torch numpy tiktoken tqdm
 
 Run the pipeline from the repository root using module (`-m`) commands:
 
+### Tiny Shakespeare (Char-Level)
+
 1. **Prepare dataset** (with Tiny Shakespeare placed at `data/shakespeare_char/input.txt`):
    ```bash
-   python -m src.prepare --data_dir data/shakespeare_char
+   python -m data.shakespeare.prepare --data_dir data/shakespeare_char
    ```
 2. **Quick debug sanity check:**
    ```bash
@@ -72,4 +83,19 @@ Run the pipeline from the repository root using module (`-m`) commands:
 4. **Sample from checkpoint:**
    ```bash
    python -m src.sample --ckpt_path out/shakespeare_char --prompt "KING" --temperature 0.7 --top_k 20 --max_tokens 500 --num_samples 1
+   ```
+
+### TinyStories V2 (UTF-8 Byte-Level)
+
+1. **Prepare dataset** (with `TinyStoriesV2-GPT4-train.txt` and `TinyStoriesV2-GPT4-valid.txt` placed in `data/tinystories/tinystories_raw/`):
+   ```bash
+   python -m data.tinystories.prepare --tokenizer byte
+   ```
+2. **Full training run:**
+   ```bash
+   python -m src.train --config tinystories_byte
+   ```
+3. **Sample from checkpoint:**
+   ```bash
+   python -m src.sample --ckpt_path out/tinystories/tinystories_byte --prompt "Once" --temperature 0.7 --top_k 20 --max_tokens 500 --num_samples 1
    ```
